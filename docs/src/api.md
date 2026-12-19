@@ -14,6 +14,8 @@ The functions and types of AeroTrixi.jl, grouped by topic:
 - [Trixi.jl-Gridap.jl bridge](api/trixi_gridap_bridge.md): continuous finite element
   problems on the adaptive mesh of a DG simulation (see also the
   [guide](trixi_gridap_bridge.md))
+- [Run information](api/run_info.md): an output directory and a description for each
+  simulation run
 
 ```@autodocs
 Modules = [AeroTrixi]
@@ -26,5 +28,5 @@ Pages = ["src/AeroTrixi.jl", "auxiliary.jl"]
 Pages = ["api/surface_quantities.md", "api/thermodynamics.md",
          "api/multispecies_equations.md", "api/ausmplus.md",
          "api/visco_resistive_mhd.md",
-         "api/trixi_gridap_bridge.md", "api.md"]
+         "api/trixi_gridap_bridge.md", "api/run_info.md", "api.md"]
 ```
