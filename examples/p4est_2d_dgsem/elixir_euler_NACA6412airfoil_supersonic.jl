@@ -65,13 +65,13 @@ end
 # 3. mesh
 
 polydeg = 2      # polynomial degree of the solution in each cell
-mesh_size = 0.1  # relative size of the cells (lower -> finer mesh)
+mesh_size = 0.02  # relative size of the cells (lower -> finer mesh)
 
 # Gmsh reads the geometry file and generates a mesh of quadrilaterals,
 # which is written in the Abaqus (.inp) format that Trixi.jl can read
 geo_file = joinpath(@__DIR__, "NACA6412airfoil.geo")
-mkpath("out")
-mesh_file = joinpath("out", "NACA6412airfoil.inp")
+mkpath("meshes") # temporary directory for the generated mesh file
+mesh_file = joinpath("meshes", "NACA6412airfoil.inp")
 
 # same as `gmsh -setnumber meshSize 0.1` on the command line:
 # sets the parameter `meshSize` used in the .geo file
@@ -118,7 +118,8 @@ semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver,
 ###############################################################################
 # 5. time integration
 
-tspan = (0.0, 0.6)
+tend = 0.6
+tspan = (0.0, tend)
 ode = semidiscretize(semi, tspan)
 
 # print a summary of the setup at the start and timings at the end
@@ -136,7 +137,7 @@ stepsize_callback = StepsizeCallback(cfl = 0.5)
 # a description of the run (`run.toml`), a copy of this file and of the .geo file,
 # the solution every 0.2 in time, and the final solution for `load_run`.
 # Running the same parameters again replaces these results; `list_runs()` shows all runs.
-run_info = @RunInfo(semi; parameters = (; polydeg, mesh_size), files = [geo_file],
+run_info = @RunInfo(semi; parameters = (; tend, polydeg, mesh_size), files = [geo_file,mesh_file],
                     save_dt = 0.2)
 
 callbacks = CallbackSet(summary_callback, analysis_callback, stepsize_callback,
