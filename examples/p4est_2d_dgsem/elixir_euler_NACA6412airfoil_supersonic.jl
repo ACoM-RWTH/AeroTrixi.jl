@@ -86,6 +86,13 @@ gmsh.finalize()
 mesh = P4estMesh{2}(mesh_file, polydeg = polydeg,
                     boundary_symbols = [:inflow, :outflow, :airfoil, :walls])
 
+# To continue a stored run, e.g., to a later end time `tend`, set `restart_from` to its
+# directory (see `list_runs()`). Its mesh and final solution are then used.
+restart_from = nothing
+if restart_from !== nothing
+    mesh = load_mesh(restart_file(restart_from))
+end
+
 boundary_conditions = (; inflow = boundary_condition_supersonic_inflow,
                        outflow = boundary_condition_supersonic_outflow,
                        airfoil = boundary_condition_slip_wall,
@@ -119,8 +126,12 @@ semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver,
 # 5. time integration
 
 tend = 0.6
-tspan = (0.0, tend)
-ode = semidiscretize(semi, tspan)
+if restart_from === nothing
+    ode = semidiscretize(semi, (0.0, tend))
+else # start from the final time and solution of the stored run
+    ode = semidiscretize(semi, (load_time(restart_file(restart_from)), tend),
+                         restart_file(restart_from))
+end
 
 # print a summary of the setup at the start and timings at the end
 summary_callback = SummaryCallback()
@@ -133,12 +144,13 @@ analysis_callback = AnalysisCallback(semi, interval = 100, analysis_errors = Sym
 stepsize_callback = StepsizeCallback(cfl = 0.5)
 
 # Store the results of this run in `out/<name of this file>/<parameters>/`, e.g.,
-# `out/elixir_euler_NACA6412airfoil_supersonic/polydeg=2__mesh_size=0.1/`, together with
-# a description of the run (`run.toml`), a copy of this file and of the .geo file,
-# the solution every 0.2 in time, and the final solution for `load_run`.
-# Running the same parameters again replaces these results; `list_runs()` shows all runs.
-run_info = @RunInfo(semi; parameters = (; tend, polydeg, mesh_size), files = [geo_file,mesh_file],
-                    save_dt = 0.2)
+# `out/elixir_euler_NACA6412airfoil_supersonic/tend=0.6__polydeg=2__mesh_size=0.02/`,
+# together with a description of the run (`run.toml`), a copy of this file, of the .geo
+# file and of the mesh file, the solution every 0.2 in time, and the final solution for
+# `load_run`. Running the same parameters again replaces these results;
+# `list_runs()` shows all runs.
+run_info = @RunInfo(semi; parameters = (; tend, polydeg, mesh_size),
+                    files = [geo_file, mesh_file], save_dt = 0.2, restart_from)
 
 callbacks = CallbackSet(summary_callback, analysis_callback, stepsize_callback,
                         run_info.callback)

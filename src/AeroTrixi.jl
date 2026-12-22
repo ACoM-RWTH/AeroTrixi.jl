@@ -86,7 +86,7 @@ export CompressibleEulerPoissonEquations2D, source_terms_euler_poisson
 export boundary_condition_slip_wall_no_magnetic_field, BoundaryConditionVRMHDWall,
        Isomagnetic
 export GridapCallback, gridap_stage_update
-export RunInfo, @RunInfo, find_runs, list_runs, load_run
+export RunInfo, @RunInfo, find_runs, list_runs, load_run, restart_file
 export Q2Field, elliptic_fields, elliptic_sources, elliptic_forms, write_elliptic_solution,
        elliptic_spd
 export gridap_q2_function, gridap_node_values

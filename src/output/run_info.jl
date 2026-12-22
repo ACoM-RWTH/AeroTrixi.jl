@@ -19,7 +19,8 @@ end
 """
     @RunInfo(semi; parameters = (;), name = nothing, files = String[],
              output_root = "out", save_final_state = true,
-             save_dt = nothing, solution_variables = cons2prim)
+             save_dt = nothing, solution_variables = cons2prim,
+             restart_from = nothing)
 
 Store the output of the run of `semi` in `<output_root>/<elixir>/<label>/`, where
 `<elixir>` is the name of the calling file (`"interactive"` in the REPL).
@@ -33,12 +34,16 @@ Running the same parameters again replaces the directory. It contains
 # Keyword arguments
 - `parameters`: `NamedTuple` of the parameters distinguishing the runs. They form the
   label in the given order, e.g., `polydeg=2__mesh_size=0.1`; long labels are cut
-  and get a hash of all parameters.
+  and get a hash of all parameters. List every parameter that is changed from outside
+  the elixir, e.g., with `trixi_include`: [`load_run`](@ref) only restores these,
+  and only numbers and `Bool`s.
 - `name`: label to use instead; the hash of the parameters is appended.
 - `files`: further files to copy, e.g., a mesh geometry file.
 - `save_final_state`: save the final solution for [`load_run`](@ref).
 - `save_dt`: save `solution_variables` at the start, every `save_dt` in time (the time
   steps are adapted), and at the end with the `SaveSolutionCallback` of Trixi.jl.
+- `restart_from`: the directory of the run that this run continues, see
+  [`restart_file`](@ref); it is recorded in `run.toml`.
 
 # Example
 ```julia
@@ -54,7 +59,8 @@ end
 
 function RunInfo(semi; source = nothing, parameters = (;), name = nothing,
                  files = String[], output_root = "out", save_final_state = true,
-                 save_dt = nothing, solution_variables = cons2prim)
+                 save_dt = nothing, solution_variables = cons2prim,
+                 restart_from = nothing)
     # The elixir: the file of the macro call, the file being included, or the script
     candidates = (source, Base.source_path(nothing), PROGRAM_FILE)
     index = findfirst(file -> file isa AbstractString && isfile(file), candidates)
@@ -74,6 +80,12 @@ function RunInfo(semi; source = nothing, parameters = (;), name = nothing,
                              "parameter_order" => first.(params),
                              "environment" => environment_info(),
                              "files" => Dict{String, Any}("setup" => "setup.txt"))
+    if restart_from !== nothing
+        abspath(restart_from) == abspath(dir) &&
+            error("The continued run would replace the run in `$dir` it continues. Add " *
+                  "the changed parameter, e.g., the end time, to `parameters`.")
+        toml["run"]["restart_from"] = string(restart_from)
+    end
     run_info = RunInfo(source, params, dir, save_final_state,
                        save_dt === nothing ? nothing : Float64(save_dt),
                        solution_variables, toml, NaN, nothing)
@@ -374,6 +386,20 @@ function list_runs(directory = "out"; io = stdout)
 end
 
 """
+    restart_file(directory)
+
+Return the restart file with the final solution of the run stored in `directory`.
+An elixir continues this run with `mesh = load_mesh(restart_file(directory))` and
+`ode = semidiscretize(semi, tspan, restart_file(directory))`.
+"""
+function restart_file(directory)
+    files = TOML.parsefile(joinpath(directory, "run.toml"))["files"]
+    haskey(files, "restart") ||
+        error("The run in `$directory` has no saved final state; was it finished?")
+    return abspath(directory, files["restart"])
+end
+
+"""
     load_run(directory)
 
 Load the final solution of a run stored with [`@RunInfo`](@ref). The stored elixir
@@ -386,10 +412,9 @@ function load_run(directory)
     # included, not the working directory, so make the path absolute first
     directory = abspath(directory)
     info = TOML.parsefile(joinpath(directory, "run.toml"))
-    files = info["files"]
-    haskey(files, "restart") && haskey(files, "elixir") ||
-        error("The run in `$directory` has no saved final state or no elixir.")
-    restart_file = joinpath(directory, files["restart"])
+    haskey(info["files"], "elixir") ||
+        error("The run in `$directory` was not started from an elixir file.")
+    restart = restart_file(directory)
 
     # Numbers and flags are passed back to the elixir, so that parameters that were
     # changed with `trixi_include` are restored as well
@@ -405,12 +430,12 @@ function load_run(directory)
         return expr
     end
     mod = Module(:AeroTrixiLoadRun)
-    trixi_include(stop_after_semi, mod, joinpath(directory, files["elixir"]);
+    trixi_include(stop_after_semi, mod, joinpath(directory, info["files"]["elixir"]);
                   enable_assignment_validation = false,
-                  mesh = load_mesh(restart_file), overrides...)
+                  mesh = load_mesh(restart), overrides...)
     semi_defined || error("The elixir of the run does not define `semi`.")
 
     semi = Base.invokelatest(getfield, mod, :semi)
-    u_ode = load_restart_file(semi, restart_file)
-    return (; semi, u_ode, time = load_time(restart_file), info, dir = directory)
+    u_ode = load_restart_file(semi, restart)
+    return (; semi, u_ode, time = load_time(restart), info, dir = directory)
 end

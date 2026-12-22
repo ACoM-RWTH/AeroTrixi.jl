@@ -15,21 +15,27 @@ using OrdinaryDiffEqLowStorageRK
 
 polydeg = 3
 cfl = 1.0
+tend = 0.25
+restart_from = nothing
 equations = LinearScalarAdvectionEquation2D((1.0, 1.0))
 mesh = P4estMesh((2, 2), polydeg = 1, coordinates_min = (-1.0, -1.0),
                  coordinates_max = (1.0, 1.0), initial_refinement_level = 1,
                  periodicity = true)
+restart_from === nothing || (mesh = load_mesh(restart_file(restart_from)))
 solver = DGSEM(polydeg = polydeg, surface_flux = flux_lax_friedrichs)
 semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition_gauss, solver,
                                     boundary_conditions = boundary_condition_periodic)
 
-ode = semidiscretize(semi, (0.0, 0.25))
+ode = restart_from === nothing ? semidiscretize(semi, (0.0, tend)) :
+      semidiscretize(semi, (load_time(restart_file(restart_from)), tend),
+                     restart_file(restart_from))
 amr_controller = ControllerThreeLevel(semi, IndicatorMax(semi, variable = first),
                                       base_level = 1, med_level = 2, med_threshold = 0.1,
                                       max_level = 3, max_threshold = 0.6)
 amr_callback = AMRCallback(semi, amr_controller, interval = 2)
-run_info = @RunInfo(semi; parameters = (; polydeg, cfl), save_dt = 0.1,
-                    solution_variables = cons2cons, output_root = OUTPUT_ROOT)
+run_info = @RunInfo(semi; parameters = (; polydeg, cfl, tend), save_dt = 0.1,
+                    solution_variables = cons2cons, output_root = OUTPUT_ROOT,
+                    restart_from)
 callbacks = CallbackSet(amr_callback, StepsizeCallback(cfl = cfl), run_info.callback)
 sol = solve(ode, CarpenterKennedy2N54(williamson_condition = false);
             dt = 1.0, save_everystep = false, callback = callbacks)
@@ -59,14 +65,14 @@ sol = solve(ode, CarpenterKennedy2N54(williamson_condition = false);
     @eval mod OUTPUT_ROOT=$root
     trixi_include(mod, elixir)
     sol = @eval mod sol
-    dir = joinpath(root, "elixir_small", "polydeg=3__cfl=1.0")
+    dir = joinpath(root, "elixir_small", "polydeg=3__cfl=1.0__tend=0.25")
 
     @testset "description and output of a run" begin
         @test find_runs(root) == [dir]
         toml = TOML.parsefile(joinpath(dir, "run.toml"))
         @test toml["format_version"] == 1
         @test toml["run"]["status"] == "finished"
-        @test toml["parameters"] == Dict("polydeg" => 3, "cfl" => 1.0)
+        @test toml["parameters"] == Dict("polydeg" => 3, "cfl" => 1.0, "tend" => 0.25)
         @test toml["result"]["final_time"] ≈ 0.25
         @test !haskey(toml["environment"], "hostname")
         @test occursin("solution_*.h5", read(joinpath(dir, "setup.txt"), String))
@@ -97,14 +103,27 @@ sol = solve(ode, CarpenterKennedy2N54(williamson_condition = false);
 
         table = sprint(io -> list_runs(root; io))
         @test length(split(strip(table), '\n')) == 3
-        @test occursin("finished", table) && occursin("polydeg=2, cfl=1.0", table)
+        @test occursin("finished", table) &&
+              occursin("polydeg=2, cfl=1.0, tend=0.25", table)
+    end
+
+    @testset "continuing a run" begin
+        # a run cannot replace the run it continues
+        @test_throws LoadError trixi_include(mod, elixir, restart_from = dir)
+        trixi_include(mod, elixir, tend = 0.4, restart_from = dir)
+        continued = @eval mod sol
+        @test continued.t[1] ≈ 0.25 && continued.t[end] ≈ 0.4
+        toml = TOML.parsefile(joinpath((@eval mod run_info).dir, "run.toml"))
+        @test toml["run"]["restart_from"] == dir
+        @test toml["output"]["files"][1]["time"] ≈ 0.25
+        rm((@eval mod run_info).dir, recursive = true)
     end
 
     @testset "replacing and protecting directories" begin
         semi = @eval mod semi
         # the same parameters replace a previous run, which is then not finished
         touch(joinpath(dir, "old_result.txt"))
-        RunInfo(semi; source = elixir, parameters = (; polydeg = 3, cfl = 1.0),
+        RunInfo(semi; source = elixir, parameters = (; polydeg = 3, cfl = 1.0, tend = 0.25),
                 output_root = root)
         @test !isfile(joinpath(dir, "old_result.txt"))
         @test length(find_runs(root)) == 1 && length(find_runs(root; status = nothing)) == 2
