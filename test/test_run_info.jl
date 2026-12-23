@@ -108,15 +108,17 @@ sol = solve(ode, CarpenterKennedy2N54(williamson_condition = false);
     end
 
     @testset "continuing a run" begin
-        # a run cannot replace the run it continues
-        @test_throws LoadError trixi_include(mod, elixir, restart_from = dir)
         trixi_include(mod, elixir, tend = 0.4, restart_from = dir)
         continued = @eval mod sol
         @test continued.t[1] ≈ 0.25 && continued.t[end] ≈ 0.4
-        toml = TOML.parsefile(joinpath((@eval mod run_info).dir, "run.toml"))
+        continued_dir = (@eval mod run_info).dir
+        @test basename(continued_dir) == "continued_polydeg=3__cfl=1.0__tend=0.4"
+        toml = TOML.parsefile(joinpath(continued_dir, "run.toml"))
         @test toml["run"]["restart_from"] == dir
         @test toml["output"]["files"][1]["time"] ≈ 0.25
-        rm((@eval mod run_info).dir, recursive = true)
+        @test all(isfile(joinpath(continued_dir, file["mesh"]))
+                  for file in toml["output"]["files"])
+        rm(continued_dir, recursive = true)
     end
 
     @testset "replacing and protecting directories" begin

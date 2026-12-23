@@ -13,7 +13,8 @@ using Plots
 #   3. the mesh, generated from a Gmsh geometry file
 #   4. the discretization in space (DG method)
 #   5. the time integration with a few callbacks
-#   6. a plot of the result
+#   6. loading the stored run and a plot of the result
+#   7. the continuation of the run to a later time
 #
 # Try changing `polydeg` and `mesh_size` below and compare the results.
 # The results of each run are stored in their own directory, see `@RunInfo` below.
@@ -65,7 +66,7 @@ end
 # 3. mesh
 
 polydeg = 2      # polynomial degree of the solution in each cell
-mesh_size = 0.02  # relative size of the cells (lower -> finer mesh)
+mesh_size = 0.1  # relative size of the cells (lower -> finer mesh)
 
 # Gmsh reads the geometry file and generates a mesh of quadrilaterals,
 # which is written in the Abaqus (.inp) format that Trixi.jl can read
@@ -85,13 +86,6 @@ gmsh.finalize()
 # The boundaries are the named `Physical Line`s of the .geo file
 mesh = P4estMesh{2}(mesh_file, polydeg = polydeg,
                     boundary_symbols = [:inflow, :outflow, :airfoil, :walls])
-
-# To continue a stored run, e.g., to a later end time `tend`, set `restart_from` to its
-# directory (see `list_runs()`). Its mesh and final solution are then used.
-restart_from = nothing
-if restart_from !== nothing
-    mesh = load_mesh(restart_file(restart_from))
-end
 
 boundary_conditions = (; inflow = boundary_condition_supersonic_inflow,
                        outflow = boundary_condition_supersonic_outflow,
@@ -126,12 +120,8 @@ semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver,
 # 5. time integration
 
 tend = 0.6
-if restart_from === nothing
-    ode = semidiscretize(semi, (0.0, tend))
-else # start from the final time and solution of the stored run
-    ode = semidiscretize(semi, (load_time(restart_file(restart_from)), tend),
-                         restart_file(restart_from))
-end
+tspan = (0.0, tend)
+ode = semidiscretize(semi, tspan)
 
 # print a summary of the setup at the start and timings at the end
 summary_callback = SummaryCallback()
@@ -144,13 +134,12 @@ analysis_callback = AnalysisCallback(semi, interval = 100, analysis_errors = Sym
 stepsize_callback = StepsizeCallback(cfl = 0.5)
 
 # Store the results of this run in `out/<name of this file>/<parameters>/`, e.g.,
-# `out/elixir_euler_NACA6412airfoil_supersonic/tend=0.6__polydeg=2__mesh_size=0.02/`,
+# `out/elixir_euler_NACA6412airfoil_supersonic/tend=0.6__polydeg=2__mesh_size=0.1/`,
 # together with a description of the run (`run.toml`), a copy of this file, of the .geo
-# file and of the mesh file, the solution every 0.2 in time, and the final solution for
-# `load_run`. Running the same parameters again replaces these results;
-# `list_runs()` shows all runs.
+# file and of the mesh file, the solution every 0.2 in time, and the final solution.
+# Running the same parameters again replaces these results; `list_runs()` shows all runs.
 run_info = @RunInfo(semi; parameters = (; tend, polydeg, mesh_size),
-                    files = [geo_file, mesh_file], save_dt = 0.2, restart_from)
+                    files = [geo_file, mesh_file], save_dt = 0.2)
 
 callbacks = CallbackSet(summary_callback, analysis_callback, stepsize_callback,
                         run_info.callback)
@@ -166,9 +155,47 @@ sol = solve(ode, SSPRK33(stage_limiter! = stage_limiter!);
             save_everystep = false, callback = callbacks);
 
 ###############################################################################
-# 6. visualization
+# 6. load the stored run and plot it
+
+# Forget the simulation: everything below only uses the files in the run directory
+run_directory = run_info.dir
+sol = ode = semi = mesh = nothing
+
+# `load_run` rebuilds the setup from the stored copy of this file and loads the
+# final solution `u_ode` at the time `stored_run.time`
+stored_run = load_run(run_directory)
 
 # Other variables can be plotted with, e.g., `plot(pd["v1"])` or `plot(pd["p"])`
+pd = PlotData2D(stored_run.u_ode, stored_run.semi)
+plot(pd["rho"], size = (1300, 550))
+plot!(getmesh(pd))
+savefig(joinpath(run_directory, "density.png"))
+
+###############################################################################
+# 7. continue the stored run to a later time
+
+tend_continued = 1.0
+semi = stored_run.semi
+
+# start from the final time and solution of the stored run
+ode = semidiscretize(semi, (stored_run.time, tend_continued),
+                     restart_file(run_directory))
+
+# The continued run gets its own directory, whose name starts with `continued_`,
+# and `run.toml` records the run it continues
+run_info = @RunInfo(semi; parameters = (; tend_continued, polydeg, mesh_size),
+                    files = [geo_file, mesh_file], save_dt = 0.2,
+                    restart_from = run_directory)
+
+analysis_callback = AnalysisCallback(semi, interval = 100, analysis_errors = Symbol[])
+callbacks = CallbackSet(summary_callback, analysis_callback, stepsize_callback,
+                        run_info.callback)
+
+sol = solve(ode, SSPRK33(stage_limiter! = stage_limiter!);
+            dt = 1.0, # overwritten by the `stepsize_callback`
+            save_everystep = false, callback = callbacks);
+
+# plot the solution directly from memory
 pd = PlotData2D(sol)
 plot(pd["rho"], size = (1300, 550))
 plot!(getmesh(pd))

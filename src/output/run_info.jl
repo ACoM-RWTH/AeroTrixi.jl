@@ -43,7 +43,8 @@ Running the same parameters again replaces the directory. It contains
 - `save_dt`: save `solution_variables` at the start, every `save_dt` in time (the time
   steps are adapted), and at the end with the `SaveSolutionCallback` of Trixi.jl.
 - `restart_from`: the directory of the run that this run continues, see
-  [`restart_file`](@ref); it is recorded in `run.toml`.
+  [`restart_file`](@ref). It is recorded in `run.toml`, and the label starts
+  with `continued_`.
 
 # Example
 ```julia
@@ -69,7 +70,7 @@ function RunInfo(semi; source = nothing, parameters = (;), name = nothing,
 
     params = Pair{String, Any}[string(key) => toml_value(value)
                                for (key, value) in pairs(parameters)]
-    label = run_label(params, name, source)
+    label = (restart_from === nothing ? "" : "continued_") * run_label(params, name, source)
     dir = joinpath(output_root, elixir, label)
     toml = Dict{String, Any}("format_version" => 1,
                              "run" => Dict{String, Any}("elixir" => elixir,
@@ -80,12 +81,7 @@ function RunInfo(semi; source = nothing, parameters = (;), name = nothing,
                              "parameter_order" => first.(params),
                              "environment" => environment_info(),
                              "files" => Dict{String, Any}("setup" => "setup.txt"))
-    if restart_from !== nothing
-        abspath(restart_from) == abspath(dir) &&
-            error("The continued run would replace the run in `$dir` it continues. Add " *
-                  "the changed parameter, e.g., the end time, to `parameters`.")
-        toml["run"]["restart_from"] = string(restart_from)
-    end
+    restart_from === nothing || (toml["run"]["restart_from"] = string(restart_from))
     run_info = RunInfo(source, params, dir, save_final_state,
                        save_dt === nothing ? nothing : Float64(save_dt),
                        solution_variables, toml, NaN, nothing)
@@ -203,6 +199,10 @@ function prepare_run_directory!(run_info, semi, files)
         end
         mkpath(dir)
     end
+
+    # Every run directory gets its own mesh file, also if the mesh was saved before
+    mesh, _, _, _ = mesh_equations_solver_cache(semi)
+    hasproperty(mesh, :unsaved_changes) && (mesh.unsaved_changes = true)
 
     files = String[string(file) for file in files]
     all(isfile, files) ||
