@@ -403,9 +403,9 @@ end
     load_run(directory)
 
 Load the final solution of a run stored with [`@RunInfo`](@ref). The stored elixir
-is evaluated up to the definition of `semi`, with the stored mesh and parameters;
-no time integration is performed. Returns `(; semi, u_ode, time, info, dir)`, where
-`info` are the contents of `run.toml`.
+is evaluated up to the definition of `semi`, with the stored mesh and parameters
+in place of their top-level assignments; no time integration is performed.
+Returns `(; semi, u_ode, time, info, dir)`, where `info` are the contents of `run.toml`.
 """
 function load_run(directory)
     # `include` resolves relative paths with respect to the file currently being
@@ -416,23 +416,25 @@ function load_run(directory)
         error("The run in `$directory` was not started from an elixir file.")
     restart = restart_file(directory)
 
-    # Numbers and flags are passed back to the elixir, so that parameters that were
-    # changed with `trixi_include` are restored as well
-    overrides = Pair{Symbol, Any}[Symbol(key) => value
-                                  for (key, value) in info["parameters"]
-                                  if value isa Real]
-
-    # Evaluate the elixir only up to the definition of `semi`
+    # Evaluate the stored elixir up to the definition of `semi`. Its assignments
+    # of the mesh and of the stored parameters (numbers and flags, which may have
+    # been changed from outside the elixir) are replaced by the stored values.
+    values = Dict{Symbol, Any}(:mesh => load_mesh(restart))
+    for (key, value) in info["parameters"]
+        value isa Real && (values[Symbol(key)] = value)
+    end
     semi_defined = false
-    function stop_after_semi(expr)
+    function replace_and_stop(expr)
         semi_defined && return nothing
-        semi_defined = Meta.isexpr(expr, :(=)) && expr.args[1] === :semi
+        if Meta.isexpr(expr, :(=)) && expr.args[1] isa Symbol
+            semi_defined = expr.args[1] === :semi
+            haskey(values, expr.args[1]) &&
+                return Expr(:(=), expr.args[1], values[expr.args[1]])
+        end
         return expr
     end
     mod = Module(:AeroTrixiLoadRun)
-    trixi_include(stop_after_semi, mod, joinpath(directory, info["files"]["elixir"]);
-                  enable_assignment_validation = false,
-                  mesh = load_mesh(restart), overrides...)
+    Base.include(replace_and_stop, mod, joinpath(directory, info["files"]["elixir"]))
     semi_defined || error("The elixir of the run does not define `semi`.")
 
     semi = Base.invokelatest(getfield, mod, :semi)
