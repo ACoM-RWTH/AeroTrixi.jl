@@ -102,7 +102,7 @@ sol = solve(ode, CarpenterKennedy2N54(williamson_condition = false);
         @test stored_run.u_ode == (@eval mod sol).u[end]
 
         table = sprint(io -> list_runs(root; io))
-        @test length(split(strip(table), '\n')) == 3
+        @test length(split(strip(table), '\n')) == 4 # header, two runs, hint
         @test occursin("finished", table) &&
               occursin("polydeg=2, cfl=1.0, tend=0.25", table)
     end

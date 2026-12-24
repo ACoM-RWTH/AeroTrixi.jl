@@ -66,7 +66,7 @@ end
 # 3. mesh
 
 polydeg = 2      # polynomial degree of the solution in each cell
-mesh_size = 0.05  # relative size of the cells (lower -> finer mesh)
+mesh_size = 0.1  # relative size of the cells (lower -> finer mesh)
 
 # Gmsh reads the geometry file and generates a mesh of quadrilaterals,
 # which is written in the Abaqus (.inp) format that Trixi.jl can read
@@ -134,7 +134,7 @@ analysis_callback = AnalysisCallback(semi, interval = 100, analysis_errors = Sym
 stepsize_callback = StepsizeCallback(cfl = 0.5)
 
 # Store the results of this run in `out/<name of this file>/<parameters>/`, e.g.,
-# `out/elixir_euler_NACA6412airfoil_supersonic/tend=0.6__polydeg=2__mesh_size=0.1/`,
+# `out/elixir_euler_NACA6412airfoil_supersonic/tend=0.3__polydeg=2__mesh_size=0.1/`,
 # together with a description of the run (`run.toml`), a copy of this file, of the .geo
 # file and of the mesh file, the solution every 0.2 in time, and the final solution.
 # Running the same parameters again replaces these results; `list_runs()` shows all runs.
@@ -161,8 +161,8 @@ sol = solve(ode, SSPRK33(stage_limiter! = stage_limiter!);
 run_directory = run_info.dir
 sol = ode = semi = mesh = nothing
 
-# `load_run` rebuilds the setup from the stored copy of this file and loads the
-# final solution `u_ode` at the time `stored_run.time`
+# `list_runs` shows the stored runs; `load_run` rebuilds the setup from the stored
+# copy of this file and loads the final solution `u_ode` at the time `stored_run.time`
 list_runs()
 stored_run = load_run(run_directory)
 
@@ -170,8 +170,7 @@ stored_run = load_run(run_directory)
 pd = PlotData2D(stored_run.u_ode, stored_run.semi)
 plot(pd["rho"], size = (1300, 550))
 plot!(getmesh(pd))
-display(current())
-#savefig(joinpath(run_directory, "density.png"))
+display(current()) # show the plot; `savefig("density.png")` saves it to a file
 
 ###############################################################################
 # 7. continue the stored run to a later time
@@ -201,4 +200,3 @@ pd = PlotData2D(sol)
 plot(pd["rho"], size = (1300, 550))
 plot!(getmesh(pd))
 display(current())
-#savefig(joinpath(run_info.dir, "density.png"))
