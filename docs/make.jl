@@ -30,7 +30,8 @@ makedocs(modules = [AeroTrixi],
                  "Multi-species equations" => "api/multispecies_equations.md",
                  "AUSM+ flux" => "api/ausmplus.md",
                  "Visco-resistive MHD" => "api/visco_resistive_mhd.md",
-                 "Trixi.jl-Gridap.jl bridge" => "api/trixi_gridap_bridge.md"
+                 "Trixi.jl-Gridap.jl bridge" => "api/trixi_gridap_bridge.md",
+                 "Run information" => "api/run_info.md"
              ]
          ],
          doctest = true,

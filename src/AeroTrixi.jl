@@ -32,7 +32,9 @@ using Trixi: @printf, @sprintf,
              calc_node_coordinates!, mpi_isparallel, ncells, @unpack,
              nnodes, nelements, get_node_vars, set_node_vars!,
              DissipationLocalLaxFriedrichs,
-             Gradient, Divergence # operator types of parabolic boundary conditions
+             Gradient, Divergence, # operator types of parabolic boundary conditions
+             mpi_isroot, mpi_nranks, nelementsglobal,
+             save_mesh_file, save_restart_file, load_mesh, load_restart_file, load_time
 
 # import (not using!) functions that are extended
 import Trixi: pretty_form_ascii, pretty_form_utf,
@@ -50,6 +52,8 @@ using MuladdMacro: @muladd
 using StaticArrays: SVector, SMatrix, SArray, MVector, MArray
 using LinearAlgebra: norm
 using FlowRef: ReferenceFlowQuantities, k_B
+using TOML: TOML
+using Dates: Dates
 
 include("auxiliary.jl")
 
@@ -59,6 +63,7 @@ include("equations/equations.jl")
 include("meshes/p4est_mesh_from_vertices.jl")
 include("meshes/lnodes_q2.jl")
 include("meshes/q2_transfer.jl")
+include("output/run_info.jl")
 
 export SurfacePointwise, SurfacePressureCoefficient, SurfaceFrictionCoefficient,
        SurfacePointwiseCallback,
@@ -81,6 +86,7 @@ export CompressibleEulerPoissonEquations2D, source_terms_euler_poisson
 export boundary_condition_slip_wall_no_magnetic_field, BoundaryConditionVRMHDWall,
        Isomagnetic
 export GridapCallback, gridap_stage_update
+export RunInfo, @RunInfo, find_runs, list_runs, load_run, restart_file
 export Q2Field, elliptic_fields, elliptic_sources, elliptic_forms, write_elliptic_solution,
        elliptic_spd
 export gridap_q2_function, gridap_node_values
