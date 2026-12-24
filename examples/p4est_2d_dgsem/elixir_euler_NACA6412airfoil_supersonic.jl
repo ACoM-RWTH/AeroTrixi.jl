@@ -66,7 +66,7 @@ end
 # 3. mesh
 
 polydeg = 2      # polynomial degree of the solution in each cell
-mesh_size = 0.1  # relative size of the cells (lower -> finer mesh)
+mesh_size = 0.05  # relative size of the cells (lower -> finer mesh)
 
 # Gmsh reads the geometry file and generates a mesh of quadrilaterals,
 # which is written in the Abaqus (.inp) format that Trixi.jl can read
@@ -119,7 +119,7 @@ semi = SemidiscretizationHyperbolic(mesh, equations, initial_condition, solver,
 ###############################################################################
 # 5. time integration
 
-tend = 0.6
+tend = 0.3
 tspan = (0.0, tend)
 ode = semidiscretize(semi, tspan)
 
@@ -163,33 +163,34 @@ sol = ode = semi = mesh = nothing
 
 # `load_run` rebuilds the setup from the stored copy of this file and loads the
 # final solution `u_ode` at the time `stored_run.time`
+list_runs()
 stored_run = load_run(run_directory)
 
 # Other variables can be plotted with, e.g., `plot(pd["v1"])` or `plot(pd["p"])`
 pd = PlotData2D(stored_run.u_ode, stored_run.semi)
 plot(pd["rho"], size = (1300, 550))
 plot!(getmesh(pd))
-savefig(joinpath(run_directory, "density.png"))
+display(current())
+#savefig(joinpath(run_directory, "density.png"))
 
 ###############################################################################
 # 7. continue the stored run to a later time
 
-tend_continued = 1.0
+tend = 0.6
 semi = stored_run.semi
 
 # start from the final time and solution of the stored run
-ode = semidiscretize(semi, (stored_run.time, tend_continued),
+ode = semidiscretize(semi, (stored_run.time, tend),
                      restart_file(run_directory))
 
 # The continued run gets its own directory, whose name starts with `continued_`,
 # and `run.toml` records the run it continues
-run_info = @RunInfo(semi; parameters = (; tend_continued, polydeg, mesh_size),
+run_info = @RunInfo(semi; parameters = (; tend, polydeg, mesh_size),
                     files = [geo_file, mesh_file], save_dt = 0.2,
                     restart_from = run_directory)
 
 analysis_callback = AnalysisCallback(semi, interval = 100, analysis_errors = Symbol[])
-callbacks = CallbackSet(summary_callback, analysis_callback, stepsize_callback,
-                        run_info.callback)
+callbacks = CallbackSet(analysis_callback, stepsize_callback, run_info.callback)
 
 sol = solve(ode, SSPRK33(stage_limiter! = stage_limiter!);
             dt = 1.0, # overwritten by the `stepsize_callback`
@@ -199,4 +200,5 @@ sol = solve(ode, SSPRK33(stage_limiter! = stage_limiter!);
 pd = PlotData2D(sol)
 plot(pd["rho"], size = (1300, 550))
 plot!(getmesh(pd))
-savefig(joinpath(run_info.dir, "density.png"))
+display(current())
+#savefig(joinpath(run_info.dir, "density.png"))

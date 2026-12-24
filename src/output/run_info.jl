@@ -382,6 +382,7 @@ function list_runs(directory = "out"; io = stdout)
     for row in rows
         println(io, join(rpad.(row[1:3], widths), "  "), "  ", row[4])
     end
+    println(io, "--> Use `load_run(directory)` to load a run and its final solution.\n")
     return nothing
 end
 
